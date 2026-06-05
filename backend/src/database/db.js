@@ -21,6 +21,8 @@ function initDatabase() {
     CREATE TABLE IF NOT EXISTS vehicles (
       id            INTEGER PRIMARY KEY AUTOINCREMENT,
       plate         TEXT    NOT NULL,
+      model         TEXT,
+      color         TEXT,
       entry_date    TEXT    NOT NULL,
       entry_time    TEXT    NOT NULL,
       exit_time     TEXT,
@@ -35,6 +37,10 @@ function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_vehicles_status     ON vehicles(status);
     CREATE INDEX IF NOT EXISTS idx_vehicles_entry_date ON vehicles(entry_date);
   `);
+
+  // Migração: adiciona colunas se o banco já existia sem elas
+  try { database.exec("ALTER TABLE vehicles ADD COLUMN model TEXT"); } catch (_) {}
+  try { database.exec("ALTER TABLE vehicles ADD COLUMN color TEXT"); } catch (_) {}
 
   console.log('✅ Banco de dados inicializado (node:sqlite nativo)');
   return database;

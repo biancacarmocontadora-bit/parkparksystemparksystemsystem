@@ -1,20 +1,32 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { Car, Clock, Calendar, CheckCircle } from 'lucide-react'
-import { vehicleService } from '../services/api'
+import { Car, Clock, Calendar, CheckCircle, Printer, Palette } from 'lucide-react'
+import { vehicleService, printService } from '../services/api'
 import { formatPlate, formatDate, formatTime, todayISO, nowTime } from '../utils/formatters'
 
-export default function Entry() {
-  const navigate = useNavigate()
-  const plateRef = useRef(null)
+const CORES = [
+  'Branco','Prata','Cinza','Preto','Vermelho','Azul','Verde','Amarelo','Marrom','Laranja','Roxo','Bege','Outro'
+]
 
-  const [form, setForm]       = useState({ plate: '', entry_date: todayISO(), entry_time: nowTime() })
+export default function Entry() {
+  const navigate  = useNavigate()
+  const plateRef  = useRef(null)
+
+  const emptyForm = () => ({
+    plate:      '',
+    model:      '',
+    color:      '',
+    entry_date: todayISO(),
+    entry_time: nowTime(),
+  })
+
+  const [form,    setForm]    = useState(emptyForm())
   const [loading, setLoading] = useState(false)
   const [success, setSuccess] = useState(null)
 
   const handlePlate = (e) => {
-    const raw   = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
+    const raw    = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')
     const masked = raw.length <= 3 ? raw : `${raw.slice(0, 3)}-${raw.slice(3, 7)}`
     setForm(f => ({ ...f, plate: masked }))
   }
@@ -30,13 +42,15 @@ export default function Entry() {
     try {
       const { vehicle } = await vehicleService.registerEntry({
         plate:      rawPlate,
+        model:      form.model || undefined,
+        color:      form.color || undefined,
         entry_date: form.entry_date,
         entry_time: form.entry_time,
       })
       setSuccess(vehicle)
       toast.success(`Veículo ${form.plate} registrado!`)
-      setForm({ plate: '', entry_date: todayISO(), entry_time: nowTime() })
-      setTimeout(() => { setSuccess(null); plateRef.current?.focus() }, 4000)
+      setForm(emptyForm())
+      setTimeout(() => { setSuccess(null); plateRef.current?.focus() }, 8000)
     } catch (err) {
       toast.error(err.message)
     } finally {
@@ -54,29 +68,52 @@ export default function Entry() {
 
       {/* Success feedback */}
       {success && (
-        <div className="card p-5 border-emerald-200 bg-emerald-50 flex items-start gap-4">
-          <CheckCircle className="w-6 h-6 text-emerald-600 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="font-semibold text-emerald-800">Veículo registrado com sucesso!</p>
-            <p className="text-sm text-emerald-700 mt-1">
-              Placa: <strong className="plate-text">{formatPlate(success.plate)}</strong>
-              <span className="mx-2">·</span>
-              Entrada: <strong>{formatTime(success.entry_time)}</strong>
-              <span className="mx-2">·</span>
-              {formatDate(success.entry_date)}
-            </p>
-            <button
-              className="mt-3 text-sm font-medium text-emerald-700 hover:underline"
-              onClick={() => navigate('/ativos')}
-            >
-              Ver veículos ativos →
-            </button>
+        <div className="card p-5 border-emerald-200 bg-emerald-50">
+          <div className="flex items-start gap-4">
+            <CheckCircle className="w-6 h-6 text-emerald-600 flex-shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p className="font-semibold text-emerald-800">Veículo registrado com sucesso!</p>
+              <p className="text-sm text-emerald-700 mt-1">
+                Placa: <strong className="plate-text">{formatPlate(success.plate)}</strong>
+                {success.model && <><span className="mx-2">·</span><strong>{success.model}</strong></>}
+                {success.color && <><span className="mx-2">·</span>{success.color}</>}
+                <span className="mx-2">·</span>
+                Entrada: <strong>{formatTime(success.entry_time)}</strong>
+                <span className="mx-2">·</span>
+                {formatDate(success.entry_date)}
+              </p>
+
+              {/* Botões de ação */}
+              <div className="flex flex-wrap gap-2 mt-3">
+                <button
+                  onClick={async () => {
+                    try {
+                      await printService.ticket(success.id)
+                      toast.success('Ticket enviado para impressora!')
+                    } catch (err) {
+                      toast.error('Erro ao imprimir: ' + err.message)
+                    }
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium transition-colors"
+                >
+                  <Printer className="w-4 h-4" />
+                  Imprimir Ticket
+                </button>
+                <button
+                  className="text-sm font-medium text-emerald-700 hover:underline py-1.5"
+                  onClick={() => navigate('/ativos')}
+                >
+                  Ver veículos ativos →
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* Form */}
       <form onSubmit={handleSubmit} className="card p-6 space-y-5">
+
         {/* Plate */}
         <div>
           <label className="label">
@@ -99,6 +136,47 @@ export default function Entry() {
           <p className="text-xs text-gray-400 mt-1.5">
             Formatos: ABC-1234 (antigo) ou ABC-1D23 (Mercosul)
           </p>
+        </div>
+
+        {/* Model + Color in 2 columns */}
+        <div className="grid grid-cols-2 gap-4">
+          {/* Model */}
+          <div>
+            <label className="label">
+              <span className="flex items-center gap-2">
+                <Car className="w-4 h-4 text-gray-400" />
+                Modelo
+              </span>
+            </label>
+            <input
+              type="text"
+              value={form.model}
+              onChange={e => setForm(f => ({ ...f, model: e.target.value }))}
+              placeholder="Ex: Fiat Uno"
+              className="input-field"
+              maxLength={40}
+            />
+          </div>
+
+          {/* Color */}
+          <div>
+            <label className="label">
+              <span className="flex items-center gap-2">
+                <Palette className="w-4 h-4 text-gray-400" />
+                Cor
+              </span>
+            </label>
+            <select
+              value={form.color}
+              onChange={e => setForm(f => ({ ...f, color: e.target.value }))}
+              className="input-field"
+            >
+              <option value="">Selecione...</option>
+              {CORES.map(c => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Date */}

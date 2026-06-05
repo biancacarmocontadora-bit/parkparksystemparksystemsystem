@@ -38,3 +38,9 @@ export const reportService = {
   getSummary: ()      => api.get('/reports/summary'),
   getDates:   ()      => api.get('/reports/dates'),
 }
+
+// ─── Print ───────────────────────────────────────────────────────────────────
+export const printService = {
+  ticket:  (vehicle_id)        => api.post('/print/ticket',  { vehicle_id }),
+  receipt: (vehicle_id, cpf)   => api.post('/print/receipt', { vehicle_id, cpf }),
+}

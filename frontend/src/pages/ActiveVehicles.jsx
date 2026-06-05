@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { RefreshCw, Search, CheckSquare, AlertTriangle, PlusCircle, Clock } from 'lucide-react'
-import { vehicleService } from '../services/api'
+import { RefreshCw, Search, CheckSquare, AlertTriangle, PlusCircle, Clock, Printer, Car } from 'lucide-react'
+import { vehicleService, printService } from '../services/api'
 import Timer  from '../components/Timer'
 import Modal  from '../components/Modal'
 import { formatPlate, formatDate, formatTime, nowTime, todayISO } from '../utils/formatters'
@@ -18,7 +18,9 @@ export default function ActiveVehicles() {
   const [selected,   setSelected]   = useState(null)
   const [exitTime,   setExitTime]   = useState(nowTime())
   const [exitDate,   setExitDate]   = useState(todayISO())
+  const [cpf,        setCpf]        = useState('')
   const [exiting,    setExiting]    = useState(false)
+  const [closed,     setClosed]     = useState(null)  // veículo finalizado (para imprimir)
 
   const load = useCallback(async (silent = false) => {
     if (silent) setRefreshing(true)
@@ -30,7 +32,11 @@ export default function ActiveVehicles() {
     finally { setLoading(false); setRefreshing(false) }
   }, [])
 
-  useEffect(() => { load(); const id = setInterval(() => load(true), 30000); return () => clearInterval(id) }, [load])
+  useEffect(() => {
+    load()
+    const id = setInterval(() => load(true), 30000)
+    return () => clearInterval(id)
+  }, [load])
 
   useEffect(() => {
     const q = search.toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -41,6 +47,16 @@ export default function ActiveVehicles() {
     setSelected(vehicle)
     setExitTime(nowTime())
     setExitDate(todayISO())
+    setCpf('')
+    setClosed(null)
+  }
+
+  const formatCPF = (value) => {
+    const digits = value.replace(/\D/g, '').slice(0, 11)
+    return digits
+      .replace(/(\d{3})(\d)/, '$1.$2')
+      .replace(/(\d{3})\.(\d{3})(\d)/, '$1.$2.$3')
+      .replace(/(\d{3})\.(\d{3})\.(\d{3})(\d)/, '$1.$2.$3-$4')
   }
 
   const handleExit = async () => {
@@ -49,10 +65,15 @@ export default function ActiveVehicles() {
     if (mins < 0) { toast.error('Hora de saída inválida.'); return }
     setExiting(true)
     try {
-      await vehicleService.registerExit(selected.id, { exit_time: exitTime, exit_date: exitDate })
+      const { vehicle } = await vehicleService.registerExit(selected.id, {
+        exit_time: exitTime,
+        exit_date: exitDate,
+      })
+      // Junta exit_date para o recibo
+      const finalVehicle = { ...vehicle, exit_date: exitDate }
       const val = calculatePrice(mins)
       toast.success(`${formatPlate(selected.plate)} finalizado — ${formatCurrency(val)}`)
-      setSelected(null)
+      setClosed(finalVehicle)
       load()
     } catch (err) {
       toast.error(err.message)
@@ -141,12 +162,20 @@ export default function ActiveVehicles() {
                   </div>
                 )}
 
-                <div className="flex items-start justify-between mb-3">
+                <div className="flex items-start justify-between mb-1">
                   <p className={`plate-text text-2xl ${isAlert ? 'text-red-700' : 'text-slate-900'}`}>
                     {formatPlate(v.plate)}
                   </p>
                   <span className="badge-open">Ativo</span>
                 </div>
+
+                {/* Model + Color */}
+                {(v.model || v.color) && (
+                  <p className="text-xs text-gray-500 mb-2 flex items-center gap-1">
+                    <Car className="w-3 h-3" />
+                    {[v.model, v.color].filter(Boolean).join(' · ')}
+                  </p>
+                )}
 
                 <div className="flex items-center justify-between text-sm text-gray-500 mb-4">
                   <span className="flex items-center gap-1">
@@ -177,15 +206,37 @@ export default function ActiveVehicles() {
       {/* Exit modal */}
       <Modal
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => { setSelected(null); setClosed(null) }}
         title={`Finalizar — ${selected ? formatPlate(selected.plate) : ''}`}
+        size="md"
       >
-        {selected && (
-          <div className="space-y-5">
+        {selected && !closed && (
+          <div className="space-y-4">
             {/* Entry info */}
             <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-600">
-              <span className="font-medium text-gray-900">Entrada:</span>{' '}
-              {formatDate(selected.entry_date)} às {formatTime(selected.entry_time)}
+              <div className="flex justify-between">
+                <span className="font-medium text-gray-900">Entrada:</span>
+                <span>{formatDate(selected.entry_date)} às {formatTime(selected.entry_time)}</span>
+              </div>
+              {(selected.model || selected.color) && (
+                <div className="flex justify-between mt-1">
+                  <span className="font-medium text-gray-900">Veículo:</span>
+                  <span>{[selected.model, selected.color].filter(Boolean).join(' · ')}</span>
+                </div>
+              )}
+            </div>
+
+            {/* CPF (opcional) */}
+            <div>
+              <label className="label">CPF do Cliente <span className="text-gray-400 font-normal">(opcional)</span></label>
+              <input
+                type="text"
+                value={cpf}
+                onChange={e => setCpf(formatCPF(e.target.value))}
+                placeholder="000.000.000-00"
+                className="input-field font-mono"
+                maxLength={14}
+              />
             </div>
 
             {/* Exit date */}
@@ -236,6 +287,68 @@ export default function ActiveVehicles() {
                   <CheckSquare className="w-5 h-5" /> Confirmar Saída
                 </span>
               )}
+            </button>
+          </div>
+        )}
+
+        {/* Tela pós-saída: imprimir recibo */}
+        {selected && closed && (
+          <div className="space-y-4">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-5 text-center">
+              <p className="text-lg font-bold text-emerald-800 mb-1">Saída confirmada!</p>
+              <p className="text-4xl font-bold text-emerald-700">
+                {formatCurrency(closed.total_value)}
+              </p>
+              <p className="text-sm text-emerald-600 mt-1">{formatMinutes(closed.total_minutes)} de permanência</p>
+
+              {/* Resumo */}
+              <div className="mt-4 text-left text-sm text-emerald-800 space-y-1 bg-white rounded-lg px-4 py-3 border border-emerald-100">
+                <div className="flex justify-between">
+                  <span>Placa:</span>
+                  <strong className="plate-text">{formatPlate(closed.plate)}</strong>
+                </div>
+                {(closed.model || closed.color) && (
+                  <div className="flex justify-between">
+                    <span>Veículo:</span>
+                    <span>{[closed.model, closed.color].filter(Boolean).join(' · ')}</span>
+                  </div>
+                )}
+                {cpf && (
+                  <div className="flex justify-between">
+                    <span>CPF:</span><span>{cpf}</span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span>Entrada:</span>
+                  <span>{formatDate(closed.entry_date)} {formatTime(closed.entry_time)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Saída:</span>
+                  <span>{formatDate(closed.exit_date || closed.entry_date)} {formatTime(closed.exit_time)}</span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              onClick={async () => {
+                try {
+                  await printService.receipt(closed.id, cpf)
+                  toast.success('Recibo enviado para impressora!')
+                } catch (err) {
+                  toast.error('Erro ao imprimir: ' + err.message)
+                }
+              }}
+              className="w-full py-3 rounded-xl font-semibold text-base flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white transition-colors"
+            >
+              <Printer className="w-5 h-5" />
+              Imprimir Recibo
+            </button>
+
+            <button
+              onClick={() => { setSelected(null); setClosed(null) }}
+              className="w-full py-2.5 rounded-xl font-medium text-sm border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors"
+            >
+              Fechar
             </button>
           </div>
         )}

@@ -6,6 +6,7 @@ const morgan   = require('morgan');
 const { initDatabase } = require('./database/db');
 const vehiclesRouter   = require('./routes/vehicles');
 const reportsRouter    = require('./routes/reports');
+const printRouter      = require('./routes/print');
 
 const app  = express();
 const PORT = process.env.PORT || 3001;
@@ -24,6 +25,7 @@ app.use(express.json());
 // ─── Routes ──────────────────────────────────────────────────────────────────
 app.use('/api/vehicles', vehiclesRouter);
 app.use('/api/reports',  reportsRouter);
+app.use('/api/print',    printRouter);
 
 app.get('/api/health', (_req, res) =>
   res.json({ status: 'ok', timestamp: new Date().toISOString() })

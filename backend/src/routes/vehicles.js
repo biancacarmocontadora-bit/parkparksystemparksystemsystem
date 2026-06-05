@@ -25,7 +25,7 @@ function calculatePrice(totalMinutes) {
 
 // POST /api/vehicles/entry
 router.post('/entry', (req, res) => {
-  const { plate, entry_date, entry_time } = req.body;
+  const { plate, entry_date, entry_time, model, color } = req.body;
   if (!plate || !entry_date || !entry_time) {
     return res.status(400).json({ error: 'Placa, data e hora de entrada são obrigatórios.' });
   }
@@ -44,9 +44,9 @@ router.post('/entry', (req, res) => {
   }
 
   const result = db.prepare(`
-    INSERT INTO vehicles (plate, entry_date, entry_time, status)
-    VALUES (?, ?, ?, 'open')
-  `).run(normalizedPlate, entry_date, entry_time);
+    INSERT INTO vehicles (plate, model, color, entry_date, entry_time, status)
+    VALUES (?, ?, ?, ?, ?, 'open')
+  `).run(normalizedPlate, model || null, color || null, entry_date, entry_time);
 
   const vehicle = db.prepare('SELECT * FROM vehicles WHERE id = ?').get(result.lastInsertRowid);
   res.status(201).json({ success: true, vehicle });
